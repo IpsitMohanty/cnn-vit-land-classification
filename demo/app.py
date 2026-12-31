@@ -10,6 +10,9 @@ that script's verification of ONNX-vs-torch output parity.
 
 The Gradio/torch version of this demo lives in app_gradio.py.
 """
+import base64
+import html
+import io
 import os
 
 import numpy as np
@@ -22,15 +25,8 @@ EXAMPLES_DIR = os.path.join(HERE, "examples")
 CLASS_NAMES = ["non-agricultural", "agricultural"]
 
 CAVEAT = (
-    "⚠️ **Read before trusting a prediction:** this model was trained on a single "
-    "distribution of 64×64 Sentinel-2 satellite tiles, evenly split between "
-    "agricultural and non-agricultural land, and scores ~99% accuracy *on that "
-    "benchmark*. It has not seen aerial photos, drone imagery, ground-level photos, "
-    "or satellite tiles from sensors/resolutions/regions outside its training data. "
-    "Predictions on anything else — including the upload box below — are not "
-    "reliable. The bundled examples are real held-out tiles from the training "
-    "distribution; they are the fair test of this model, not a demonstration of "
-    "general-purpose satellite image understanding."
+    "Heads up: this model was trained only on 64×64 Sentinel-2 tiles. It scores "
+    "~99% on that benchmark, but don't trust it on other kinds of images."
 )
 
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -64,6 +60,29 @@ def predict(image: Image.Image):
     return {CLASS_NAMES[i]: float(probs[i]) for i in range(len(CLASS_NAMES))}
 
 
+def _image_html(image: Image.Image | str, caption: str, width: str) -> str:
+    if isinstance(image, str):
+        with Image.open(image) as opened:
+            image = opened.copy()
+
+    if width.endswith("px"):
+        max_dimension = int(width[:-2])
+        image = image.copy()
+        image.thumbnail((max_dimension, max_dimension))
+
+    buffer = io.BytesIO()
+    image.convert("RGB").save(buffer, format="PNG")
+    data = base64.b64encode(buffer.getvalue()).decode("ascii")
+    escaped_caption = html.escape(caption, quote=True)
+    return (
+        f'<div style="width:{width};max-width:100%">'
+        f'<img src="data:image/png;base64,{data}" alt="{escaped_caption}" '
+        'style="display:block;width:100%;height:auto">'
+        f'<div style="text-align:center">{escaped_caption}</div>'
+        "</div>"
+    )
+
+
 def main():
     import streamlit as st
 
@@ -83,7 +102,7 @@ def main():
     cols = st.columns(len(EXAMPLE_PATHS))
     for col, (name, path) in zip(cols, EXAMPLE_PATHS.items()):
         with col:
-            st.image(path, caption=name, width="stretch")
+            st.markdown(_image_html(path, name, "100%"), unsafe_allow_html=True)
             if st.button("Use this tile", key=f"example_{name}"):
                 st.session_state.selected_image = Image.open(path)
                 st.session_state.selected_name = name
@@ -100,7 +119,10 @@ def main():
         return
 
     st.subheader("Prediction")
-    st.image(image, caption=st.session_state.selected_name, width=200)
+    st.markdown(
+        _image_html(image, st.session_state.selected_name, "200px"),
+        unsafe_allow_html=True,
+    )
     result = predict(image)
     predicted = max(result, key=result.get)
     st.markdown(f"**{predicted}**")
