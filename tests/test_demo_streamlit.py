@@ -9,13 +9,15 @@ for CLASS_NAMES/predict does not require streamlit to be installed --
 onnxruntime and the bundled cnn_model.onnx are the only real
 dependencies of the predict path under test.
 """
+import base64
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 import app_gradio
-from app import CLASS_NAMES, predict
+from app import CLASS_NAMES, _image_html, predict
 from conftest import DEMO_DIR
 
 EXAMPLES_DIR = DEMO_DIR / "examples"
@@ -41,6 +43,22 @@ def test_six_bundled_examples_exist():
 def test_class_names_match_gradio_demo():
     """Both demos wrap the same underlying model -- their label sets must agree."""
     assert CLASS_NAMES == app_gradio.CLASS_NAMES
+
+
+def test_image_html_embeds_image_and_escapes_caption():
+    markup = _image_html(Image.new("RGB", (1, 1)), '<tile>', "100%")
+
+    assert 'src="data:image/png;base64,' in markup
+    assert 'alt="&lt;tile&gt;"' in markup
+    assert "/media/" not in markup
+
+
+def test_image_html_resizes_fixed_width_preview():
+    markup = _image_html(Image.new("RGB", (400, 100)), "preview", "200px")
+    encoded = markup.split("data:image/png;base64,", 1)[1].split('"', 1)[0]
+
+    with Image.open(BytesIO(base64.b64decode(encoded))) as embedded:
+        assert embedded.size == (200, 50)
 
 
 class TestPredictReturnsValidOutput:
